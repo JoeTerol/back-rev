@@ -1,3 +1,5 @@
+import { parseCorsOrigins } from './cors-origins';
+
 export const DEV_JWT_SECRET = 'dev-only-secret-do-not-use-in-production';
 const MIN_SECRET_LENGTH = 32;
 
@@ -10,6 +12,9 @@ export const validateEnv = (
   if (!/^\d+$/.test(port)) {
     throw new Error('PORT debe ser un número');
   }
+
+  // Falla al arrancar si la lista de orígenes permitidos está mal escrita.
+  parseCorsOrigins(config.CORS_ORIGINS);
 
   const secret = config.JWT_ACCESS_SECRET;
   if (nodeEnv === 'production') {
