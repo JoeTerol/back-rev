@@ -6,7 +6,14 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
-import { Repository } from 'typeorm';
+import {
+  FindOptionsWhere,
+  IsNull,
+  LessThanOrEqual,
+  Like,
+  MoreThan,
+  Repository,
+} from 'typeorm';
 import { Role } from '../common/roles.enum';
 import { generateUsername } from './generate-username';
 import { User } from './user.entity';
@@ -16,6 +23,15 @@ export interface CreateUserData {
   // Si no viene, se genera uno neutro: el mail no se usa para armarlo.
   username?: string;
   password: string;
+}
+
+export interface UserListFilter {
+  // true = solo quienes tienen premium vigente; false = solo quienes no.
+  paid?: boolean;
+  // Parte del email o del nombre de usuario, sin distinguir mayúsculas.
+  search?: string;
+  page: number;
+  limit: number;
 }
 
 const GENERATED_USERNAME_ATTEMPTS = 5;
@@ -69,6 +85,38 @@ export class UsersService {
       .addSelect('user.passwordHash')
       .where('user.email = :email', { email: this.normalizeEmail(email) })
       .getOne();
+  }
+
+  // Los más nuevos primero. "Pagó" significa lo mismo que isPremium: un
+  // vencimiento en el futuro. En la búsqueda, % y _ funcionan como comodín;
+  // alcanza para un uso interno del admin.
+  async findPage(
+    filter: UserListFilter,
+    now: Date,
+  ): Promise<{ items: User[]; total: number }> {
+    const premiumConditions: FindOptionsWhere<User>[] =
+      filter.paid === true
+        ? [{ premiumUntil: MoreThan(now) }]
+        : filter.paid === false
+          ? [{ premiumUntil: IsNull() }, { premiumUntil: LessThanOrEqual(now) }]
+          : [{}];
+
+    const term = filter.search?.trim().toLowerCase();
+    const searchConditions: FindOptionsWhere<User>[] = term
+      ? [{ email: Like(`%${term}%`) }, { usernameLower: Like(`%${term}%`) }]
+      : [{}];
+
+    const where = premiumConditions.flatMap((premium) =>
+      searchConditions.map((search) => ({ ...premium, ...search })),
+    );
+
+    const [items, total] = await this.users.findAndCount({
+      where,
+      order: { createdAt: 'DESC', id: 'ASC' },
+      skip: (filter.page - 1) * filter.limit,
+      take: filter.limit,
+    });
+    return { items, total };
   }
 
   async updateRole(id: string, role: Role): Promise<User> {
