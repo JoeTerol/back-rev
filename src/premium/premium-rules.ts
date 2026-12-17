@@ -1,8 +1,6 @@
-// Reglas del contenido premium. Son funciones puras: no tocan la base ni el reloj.
-
-// Cuántas páginas de una edición premium ve quien no tiene suscripción.
-export const PREVIEW_PAGES = 3;
-
+// Cuántas páginas de una edición premium ve quien no tiene suscripción:
+// solo la primera, que es la portada.
+export const PREVIEW_PAGES = 1;
 // El premium vale hasta el instante de vencimiento; desde ahí ya no.
 export function isPremium(
   premiumUntil: Date | null | undefined,

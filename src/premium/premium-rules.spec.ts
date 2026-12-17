@@ -77,3 +77,19 @@ describe('pagesVisibleTo', () => {
     expect(pages).toEqual([1, 2, 3, 4, 5, 6]);
   });
 });
+describe('preview of a premium edition', () => {
+  it('should be only the first page, which is the cover', () => {
+    expect(PREVIEW_PAGES).toBe(1);
+  });
+
+  it('should show only the cover to a reader without premium', () => {
+    const pages = [1, 2, 3, 4, 5, 6];
+
+    const result = pagesVisibleTo(pages, {
+      editionIsPremium: true,
+      readerIsPremium: false,
+    });
+
+    expect(result).toEqual({ pages: [1], locked: true, totalPages: 6 });
+  });
+});

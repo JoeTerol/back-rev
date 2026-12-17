@@ -34,8 +34,9 @@ describe('Premium issues (e2e)', () => {
       .set('Authorization', `Bearer ${editorToken}`)
       .send(body);
 
-  // Edición publicada con 6 páginas (A…F). Las tres últimas llevan un dato
-  // "secreto" para comprobar que no se filtra en la vista previa.
+  // Edición publicada con 6 páginas (A…F). La primera es la portada y es lo
+  // único que se ve sin suscripción; las otras cinco llevan un dato "secreto"
+  // para comprobar que no se filtra en la vista previa.
   const seedPublished = async (slug: string, isPremium: boolean) => {
     const issue = await issues.save(
       issues.create({
@@ -50,7 +51,7 @@ describe('Premium issues (e2e)', () => {
         pages.create({
           issueId: issue.id,
           pageNumber: index + 1,
-          data: index < 3 ? { name } : { name, secret: 'solo-premium' },
+          data: index < 1 ? { name } : { name, secret: 'solo-premium' },
         }),
       ),
     );
@@ -186,12 +187,12 @@ describe('Premium issues (e2e)', () => {
       });
     });
 
-    it('should show only the preview of a premium issue to a visitor', async () => {
+    it('should show only the cover of a premium issue to a visitor', async () => {
       await seedPublished('octubre-2026', true);
 
       const res = await read('octubre-2026').expect(200);
 
-      expect(pageNames(res.body)).toEqual(['A', 'B', 'C']);
+      expect(pageNames(res.body)).toEqual(['A']);
       expect(res.body).toMatchObject({
         isPremium: true,
         locked: true,
@@ -200,13 +201,13 @@ describe('Premium issues (e2e)', () => {
       expect(JSON.stringify(res.body)).not.toContain('solo-premium');
     });
 
-    it('should show only the preview to a logged-in reader without premium', async () => {
+    it('should show only the cover to a logged-in reader without premium', async () => {
       await seedPublished('octubre-2026', true);
       const ana = await register('ana');
 
       const res = await read('octubre-2026', ana.token).expect(200);
 
-      expect(pageNames(res.body)).toEqual(['A', 'B', 'C']);
+      expect(pageNames(res.body)).toEqual(['A']);
       expect(res.body.locked).toBe(true);
     });
 
@@ -223,7 +224,7 @@ describe('Premium issues (e2e)', () => {
       expect(res.body).toMatchObject({ locked: false, totalPages: 6 });
     });
 
-    it('should show only the preview once the premium has expired', async () => {
+    it('should show only the cover once the premium has expired', async () => {
       await seedPublished('octubre-2026', true);
       const carla = await register(
         'carla',
@@ -232,7 +233,7 @@ describe('Premium issues (e2e)', () => {
 
       const res = await read('octubre-2026', carla.token).expect(200);
 
-      expect(pageNames(res.body)).toEqual(['A', 'B', 'C']);
+      expect(pageNames(res.body)).toEqual(['A']);
       expect(res.body.locked).toBe(true);
     });
 
