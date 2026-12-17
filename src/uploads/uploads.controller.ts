@@ -14,6 +14,7 @@ import {
   ApiBadRequestResponse,
   ApiBearerAuth,
   ApiBody,
+  type ApiBodyOptions,
   ApiConsumes,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
@@ -25,6 +26,7 @@ import {
 import { Public } from '../auth/public.decorator';
 import { Roles } from '../auth/roles.decorator';
 import { Role } from '../common/roles.enum';
+import { PrivateUploadsService } from './private-uploads.service';
 import { MAX_IMAGE_BYTES } from './uploads.constants';
 import { UploadsService } from './uploads.service';
 
@@ -36,10 +38,21 @@ interface HeaderTarget {
   setHeader(name: string, value: string): void;
 }
 
+const FILE_BODY: ApiBodyOptions = {
+  schema: {
+    type: 'object',
+    required: ['file'],
+    properties: { file: { type: 'string', format: 'binary' } },
+  },
+};
+
 @ApiTags('uploads')
 @Controller()
 export class UploadsController {
-  constructor(private readonly uploadsService: UploadsService) {}
+  constructor(
+    private readonly uploadsService: UploadsService,
+    private readonly privateUploads: PrivateUploadsService,
+  ) {}
 
   @Roles(Role.EDITOR, Role.ADMIN)
   @ApiBearerAuth()
@@ -49,13 +62,7 @@ export class UploadsController {
       'Se verifica el contenido real del archivo. La respuesta trae la url para usar en el contenido de una página.',
   })
   @ApiConsumes('multipart/form-data')
-  @ApiBody({
-    schema: {
-      type: 'object',
-      required: ['file'],
-      properties: { file: { type: 'string', format: 'binary' } },
-    },
-  })
+  @ApiBody(FILE_BODY)
   @ApiBadRequestResponse({ description: 'Falta el archivo' })
   @ApiForbiddenResponse({ description: 'No tenés permiso para hacer esto' })
   @ApiPayloadTooLargeResponse({ description: 'El archivo pesa más de 5 MB' })
@@ -94,6 +101,54 @@ export class UploadsController {
     // debería quedar guardado en caché por un año.
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    return new StreamableFile(image.buffer, { type: image.mimeType });
+  }
+
+  @Roles(Role.EDITOR, Role.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Subir la imagen de una página (privada)',
+    description:
+      'Igual que la subida común, pero la imagen queda en una carpeta privada: no tiene dirección pública. La respuesta trae solo el nombre del archivo, que se usa en el campo image de la página.',
+  })
+  @ApiConsumes('multipart/form-data')
+  @ApiBody(FILE_BODY)
+  @ApiBadRequestResponse({ description: 'Falta el archivo' })
+  @ApiForbiddenResponse({ description: 'No tenés permiso para hacer esto' })
+  @ApiPayloadTooLargeResponse({ description: 'El archivo pesa más de 5 MB' })
+  @ApiUnsupportedMediaTypeResponse({
+    description: 'El archivo no es una imagen válida',
+  })
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: MAX_IMAGE_BYTES } }),
+  )
+  @Post('admin/uploads/page-images')
+  async uploadPageImage(@UploadedFile() file: UploadedImage | undefined) {
+    if (!file) {
+      throw new BadRequestException('Falta el archivo (campo "file")');
+    }
+
+    return this.privateUploads.saveImage(file.buffer);
+  }
+
+  @Roles(Role.EDITOR, Role.ADMIN)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Ver la imagen de una página (solo equipo de la revista)',
+    description:
+      'Para revisar lo que se subió. Los lectores ven las imágenes por la ruta de la edición, que controla quién puede verlas.',
+  })
+  @ApiForbiddenResponse({ description: 'No tenés permiso para hacer esto' })
+  @ApiNotFoundResponse({ description: 'Imagen no encontrada' })
+  @Get('admin/uploads/page-images/:filename')
+  async showPageImage(
+    @Param('filename') filename: string,
+    @Res({ passthrough: true }) res: HeaderTarget,
+  ) {
+    const image = await this.privateUploads.readImage(filename);
+
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
     return new StreamableFile(image.buffer, { type: image.mimeType });
   }
 }
