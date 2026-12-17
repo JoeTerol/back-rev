@@ -151,6 +151,7 @@ describe('Issue pages (e2e)', () => {
     expect(Object.keys(res.body[0]).sort()).toEqual([
       'data',
       'id',
+      'image',
       'pageNumber',
     ]);
   });

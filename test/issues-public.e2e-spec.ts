@@ -153,6 +153,7 @@ describe('Issues, public reading (e2e)', () => {
     expect(Object.keys(res.body.pages[0]).sort()).toEqual([
       'data',
       'id',
+      'imageUrl',
       'pageNumber',
     ]);
   });

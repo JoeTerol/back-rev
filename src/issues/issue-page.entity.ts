@@ -31,6 +31,12 @@ export class IssuePage {
   @Column({ type: 'simple-json' })
   data: Record<string, unknown> = {};
 
+  // Nombre de la imagen privada de la página (subida con
+  // /api/admin/uploads/page-images). A los lectores nunca se les muestra:
+  // reciben la dirección imageUrl, que revisa permisos.
+  @Column({ type: 'varchar', length: 100, nullable: true })
+  imageFile: string | null;
+
   @CreateDateColumn()
   createdAt: Date;
 }

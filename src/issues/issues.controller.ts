@@ -57,6 +57,11 @@ export class IssuesController {
         id: page.id,
         pageNumber: page.pageNumber,
         data: page.data,
+        // Nunca el nombre del archivo: la imagen se pide por esta dirección,
+        // que exige sesión y revisa si esa página se puede ver.
+        imageUrl: page.imageFile
+          ? `/api/issues/${issue.slug}/pages/${page.pageNumber}/image`
+          : null,
       })),
     };
   }

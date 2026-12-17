@@ -36,6 +36,7 @@ export class IssuePagesService {
           issueId,
           pageNumber: position,
           data: dto.data ?? {},
+          imageFile: dto.image ?? null,
         }),
       );
 
@@ -60,6 +61,10 @@ export class IssuePagesService {
 
       if (dto.data !== undefined) {
         page.data = dto.data;
+      }
+      // null saca la imagen; si el campo no viene, queda la que había.
+      if (dto.image !== undefined) {
+        page.imageFile = dto.image;
       }
 
       if (dto.position !== undefined) {

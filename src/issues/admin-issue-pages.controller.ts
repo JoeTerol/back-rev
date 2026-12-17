@@ -80,6 +80,11 @@ export class AdminIssuePagesController {
   }
 
   private toView(page: IssuePage) {
-    return { id: page.id, pageNumber: page.pageNumber, data: page.data };
+    return {
+      id: page.id,
+      pageNumber: page.pageNumber,
+      data: page.data,
+      image: page.imageFile,
+    };
   }
 }
