@@ -55,3 +55,35 @@ describe('validateEnv', () => {
     ).toThrow('JWT_ACCESS_SECRET');
   });
 });
+
+describe('validateEnv payment settings', () => {
+  const VALID_SECRET = 'x'.repeat(40);
+
+  it('should reject an invalid payment setting', () => {
+    expect(() => validateEnv({ PAYMENT_AMOUNT: 'abc' })).toThrow(
+      'PAYMENT_AMOUNT',
+    );
+  });
+
+  it('should require the alias, the holder and the amount in production', () => {
+    expect(() =>
+      validateEnv({ NODE_ENV: 'production', JWT_ACCESS_SECRET: VALID_SECRET }),
+    ).toThrow('PAYMENT_ALIAS, PAYMENT_HOLDER y PAYMENT_AMOUNT');
+  });
+
+  it('should accept complete payment settings in production, with no link', () => {
+    expect(() =>
+      validateEnv({
+        NODE_ENV: 'production',
+        JWT_ACCESS_SECRET: VALID_SECRET,
+        PAYMENT_ALIAS: 'costumbre.popular',
+        PAYMENT_HOLDER: 'Titular de Prueba',
+        PAYMENT_AMOUNT: '5000',
+      }),
+    ).not.toThrow();
+  });
+
+  it('should not require the payment settings outside production', () => {
+    expect(() => validateEnv({})).not.toThrow();
+  });
+});

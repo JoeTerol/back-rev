@@ -10,8 +10,10 @@ import { AuthModule } from './auth/auth.module';
 import { validateEnv } from './config/env.validation';
 import { HealthController } from './health/health.controller';
 import { IssuesModule } from './issues/issues.module';
+import { PaymentModule } from './payment/payment.module';
 import { UsersModule } from './users/users.module';
 import { UploadsModule } from './uploads/uploads.module';
+
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -40,6 +42,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AuthModule,
     IssuesModule,
     UploadsModule,
+    PaymentModule,
   ],
   controllers: [AppController, HealthController],
   providers: [
