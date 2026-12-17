@@ -52,6 +52,7 @@ export class IssuesService {
       slug,
       summary: dto.summary ?? '',
       isPremium: dto.isPremium ?? false,
+      coverUrl: dto.coverUrl ?? null,
       status: IssueStatus.DRAFT,
     });
     return this.issues.save(issue);
@@ -67,9 +68,13 @@ export class IssuesService {
     if (dto.summary !== undefined) {
       issue.summary = dto.summary;
     }
-        if (dto.isPremium !== undefined) {
+    if (dto.isPremium !== undefined) {
       issue.isPremium = dto.isPremium;
-    } 
+    }
+    // null saca la portada; si el campo no viene, queda la que había.
+    if (dto.coverUrl !== undefined) {
+      issue.coverUrl = dto.coverUrl;
+    }
     return this.issues.save(issue);
   }
 

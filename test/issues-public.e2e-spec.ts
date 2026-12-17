@@ -73,6 +73,7 @@ describe('Issues, public reading (e2e)', () => {
     const res = await get('/api/issues').expect(200);
 
     expect(Object.keys(res.body[0]).sort()).toEqual([
+      'coverUrl',
       'createdAt',
       'id',
       'isPremium',
@@ -138,6 +139,7 @@ describe('Issues, public reading (e2e)', () => {
     const res = await get('/api/issues/octubre-2026').expect(200);
 
     expect(Object.keys(res.body).sort()).toEqual([
+      'coverUrl',
       'createdAt',
       'id',
       'isPremium',

@@ -26,10 +26,15 @@ export class Issue {
 
   @Column({ type: 'varchar', length: 20, default: IssueStatus.DRAFT })
   status: IssueStatus;
-    // Si es premium, quien no tiene suscripción solo ve una vista previa.
+
+  // Si es premium, quien no tiene suscripción solo ve una vista previa.
   @Column({ default: false })
   isPremium: boolean;
-  
+
+  // Portada pública: una imagen subida con POST /api/admin/uploads/images.
+  // La ve cualquiera, también en las ediciones premium.
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  coverUrl: string | null;
 
   @OneToMany(() => IssuePage, (page) => page.issue)
   pages: IssuePage[];

@@ -46,7 +46,9 @@ export class AdminIssuesController {
   }
 
   @Roles(Role.EDITOR, Role.ADMIN)
-  @ApiOperation({ summary: 'Editar el título, el resumen o si es premium' })
+  @ApiOperation({
+    summary: 'Editar el título, el resumen, la portada o si es premium',
+  })
   @ApiNotFoundResponse({ description: 'Edición no encontrada' })
   @Patch(':id')
   async update(
@@ -97,6 +99,7 @@ export class AdminIssuesController {
       summary: issue.summary,
       status: issue.status,
       isPremium: issue.isPremium,
+      coverUrl: issue.coverUrl,
       createdAt: issue.createdAt,
       updatedAt: issue.updatedAt,
     };

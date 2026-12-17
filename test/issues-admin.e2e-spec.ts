@@ -161,6 +161,7 @@ describe('Issues, editorial management (e2e)', () => {
       ['agosto-2026', 'published'],
     ]);
     expect(Object.keys(res.body[0]).sort()).toEqual([
+      'coverUrl',
       'createdAt',
       'id',
       'isPremium',

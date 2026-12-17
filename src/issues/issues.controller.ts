@@ -68,6 +68,7 @@ export class IssuesController {
       slug: issue.slug,
       summary: issue.summary,
       isPremium: issue.isPremium,
+      coverUrl: issue.coverUrl,
       createdAt: issue.createdAt,
     };
   }
