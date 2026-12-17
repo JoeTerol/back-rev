@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { UploadsModule } from '../uploads/uploads.module';
 import { AdminIssuePagesController } from './admin-issue-pages.controller';
 import { AdminIssuesController } from './admin-issues.controller';
 import { IssuePage } from './issue-page.entity';
@@ -9,7 +10,7 @@ import { IssuesController } from './issues.controller';
 import { IssuesService } from './issues.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Issue, IssuePage])],
+  imports: [TypeOrmModule.forFeature([Issue, IssuePage]), UploadsModule],
   controllers: [
     IssuesController,
     AdminIssuesController,

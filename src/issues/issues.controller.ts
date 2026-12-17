@@ -1,6 +1,16 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import {
+  Controller,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  Param,
+  ParseIntPipe,
+  Res,
+  StreamableFile,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOperation,
   ApiTags,
@@ -10,14 +20,22 @@ import { CurrentUser } from '../auth/current-user.decorator';
 import { OptionalAuth } from '../auth/optional-auth.decorator';
 import { Public } from '../auth/public.decorator';
 import { isPremium, pagesVisibleTo } from '../premium/premium-rules';
+import { PrivateUploadsService } from '../uploads/private-uploads.service';
 import { User } from '../users/user.entity';
 import { Issue } from './issue.entity';
 import { IssuesService } from './issues.service';
 
+interface HeaderTarget {
+  setHeader(name: string, value: string): void;
+}
+
 @ApiTags('issues')
 @Controller('issues')
 export class IssuesController {
-  constructor(private readonly issuesService: IssuesService) {}
+  constructor(
+    private readonly issuesService: IssuesService,
+    private readonly privateUploads: PrivateUploadsService,
+  ) {}
 
   @Public()
   @ApiOperation({ summary: 'Listar las ediciones publicadas' })
@@ -32,7 +50,7 @@ export class IssuesController {
   @ApiOperation({
     summary: 'Ver una edición publicada con sus páginas',
     description:
-      'Si la edición es premium y quien la pide no tiene premium (o no inició sesión), trae solo las primeras páginas y locked: true.',
+      'Si la edición es premium y quien la pide no tiene premium (o no inició sesión), trae solo las primeras páginas y locked: true. Cada página con imagen trae imageUrl, la dirección para pedirla.',
   })
   @ApiNotFoundResponse({ description: 'Edición no encontrada' })
   @ApiUnauthorizedResponse({
@@ -44,10 +62,7 @@ export class IssuesController {
     @CurrentUser() reader: User | undefined,
   ) {
     const issue = await this.issuesService.getPublishedBySlug(slug);
-    const access = pagesVisibleTo(issue.pages, {
-      editionIsPremium: issue.isPremium,
-      readerIsPremium: isPremium(reader?.premiumUntil, new Date()),
-    });
+    const access = this.accessTo(issue, reader);
 
     return {
       ...this.toSummary(issue),
@@ -64,6 +79,58 @@ export class IssuesController {
           : null,
       })),
     };
+  }
+
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary: 'Ver la imagen de una página de una edición publicada',
+    description:
+      'Hace falta iniciar sesión. En una edición premium, quien no tiene suscripción vigente solo puede pedir la portada (página 1).',
+  })
+  @ApiUnauthorizedResponse({ description: 'Falta iniciar sesión' })
+  @ApiForbiddenResponse({
+    description: 'La página es solo para lectores con suscripción',
+  })
+  @ApiNotFoundResponse({
+    description: 'No existe la edición, la página o su imagen',
+  })
+  @Get(':slug/pages/:pageNumber/image')
+  async pageImage(
+    @Param('slug') slug: string,
+    @Param('pageNumber', ParseIntPipe) pageNumber: number,
+    @CurrentUser() reader: User,
+    @Res({ passthrough: true }) res: HeaderTarget,
+  ) {
+    const issue = await this.issuesService.getPublishedBySlug(slug);
+    const page = issue.pages.find((other) => other.pageNumber === pageNumber);
+    if (!page) {
+      throw new NotFoundException('Página no encontrada');
+    }
+
+    // Primero el permiso y después la imagen: así a quien no puede ver la
+    // página no se le cuenta si tiene imagen o no.
+    if (!this.accessTo(issue, reader).pages.includes(page)) {
+      throw new ForbiddenException(
+        'Esta página es solo para lectores con suscripción',
+      );
+    }
+    if (!page.imageFile) {
+      throw new NotFoundException('La página no tiene imagen');
+    }
+
+    const image = await this.privateUploads.readImage(page.imageFile);
+
+    // Nada de caché compartida ni del navegador: cada pedido se revisa.
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, no-store');
+    return new StreamableFile(image.buffer, { type: image.mimeType });
+  }
+
+  private accessTo(issue: Issue, reader: User | undefined) {
+    return pagesVisibleTo(issue.pages, {
+      editionIsPremium: issue.isPremium,
+      readerIsPremium: isPremium(reader?.premiumUntil, new Date()),
+    });
   }
 
   private toSummary(issue: Issue) {
