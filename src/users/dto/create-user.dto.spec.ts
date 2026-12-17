@@ -51,6 +51,6 @@ describe('CreateUserDto', () => {
   });
 
   it('should reject missing fields', async () => {
-    expect(await invalidFields({})).toEqual(['email', 'password', 'username']);
+    expect(await invalidFields({})).toEqual(['email', 'password']);
   });
 });

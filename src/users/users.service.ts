@@ -8,13 +8,17 @@ import { InjectRepository } from '@nestjs/typeorm';
 import * as bcrypt from 'bcryptjs';
 import { Repository } from 'typeorm';
 import { Role } from '../common/roles.enum';
+import { generateUsername } from './generate-username';
 import { User } from './user.entity';
 
 export interface CreateUserData {
   email: string;
-  username: string;
+  // Si no viene, se genera uno neutro: el mail no se usa para armarlo.
+  username?: string;
   password: string;
 }
+
+const GENERATED_USERNAME_ATTEMPTS = 5;
 
 @Injectable()
 export class UsersService {
@@ -30,17 +34,20 @@ export class UsersService {
       throw new ConflictException('Ya existe una cuenta con ese email');
     }
 
-    const usernameTaken = await this.users.exists({
-      where: { usernameLower: this.normalizeUsername(data.username) },
-    });
-    if (usernameTaken) {
-      throw new ConflictException('Ese nombre de usuario ya está en uso');
+    if (data.username !== undefined) {
+      const usernameTaken = await this.users.exists({
+        where: { usernameLower: this.normalizeUsername(data.username) },
+      });
+      if (usernameTaken) {
+        throw new ConflictException('Ese nombre de usuario ya está en uso');
+      }
     }
+    const username = data.username ?? (await this.generateFreeUsername());
 
     const passwordHash = await bcrypt.hash(data.password, 10);
     const user = this.users.create({
       email,
-      username: data.username,
+      username,
       passwordHash,
     });
     return this.users.save(user);
@@ -86,6 +93,7 @@ export class UsersService {
     user.banned = banned;
     return this.users.save(user);
   }
+
   async setPremiumUntil(id: string, premiumUntil: Date | null): Promise<User> {
     const user = await this.findById(id);
     if (!user) {
@@ -93,6 +101,23 @@ export class UsersService {
     }
     user.premiumUntil = premiumUntil;
     return this.users.save(user);
+  }
+
+  // Los nombres generados tienen 36^6 combinaciones: chocar es casi imposible,
+  // pero se verifica igual y se reintenta unas pocas veces.
+  private async generateFreeUsername(): Promise<string> {
+    for (let attempt = 0; attempt < GENERATED_USERNAME_ATTEMPTS; attempt++) {
+      const candidate = generateUsername();
+      const taken = await this.users.exists({
+        where: { usernameLower: candidate },
+      });
+      if (!taken) {
+        return candidate;
+      }
+    }
+    throw new ConflictException(
+      'No se pudo generar un nombre de usuario, probá de nuevo',
+    );
   }
 
   private normalizeEmail(email: string): string {
