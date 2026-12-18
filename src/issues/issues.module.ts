@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UploadsModule } from '../uploads/uploads.module';
+import { WatermarkModule } from '../watermark/watermark.module';
 import { AdminIssuePagesController } from './admin-issue-pages.controller';
 import { AdminIssuesController } from './admin-issues.controller';
 import { IssuePage } from './issue-page.entity';
@@ -10,7 +11,11 @@ import { IssuesController } from './issues.controller';
 import { IssuesService } from './issues.service';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Issue, IssuePage]), UploadsModule],
+  imports: [
+    TypeOrmModule.forFeature([Issue, IssuePage]),
+    UploadsModule,
+    WatermarkModule,
+  ],
   controllers: [
     IssuesController,
     AdminIssuesController,

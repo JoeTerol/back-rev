@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import sharp from 'sharp';
 import request from 'supertest';
 import { Repository } from 'typeorm';
 import { AppModule } from '../src/app.module';
@@ -14,13 +15,13 @@ import { IssueStatus } from '../src/issues/issue-status.enum';
 import { Issue } from '../src/issues/issue.entity';
 import { User } from '../src/users/user.entity';
 import { UsersService } from '../src/users/users.service';
+import { WatermarkService } from '../src/watermark/watermark.service';
 
-const filler = Buffer.from('datos-de-prueba');
-const PNG = Buffer.concat([
-  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-  filler,
-]);
-const JPG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), filler]);
+// Imágenes de verdad, lisas y de dos tamaños distintos para reconocer cada una:
+// la marca de agua las tiene que poder abrir y volver a dibujar.
+const PNG_SIZE = { width: 200, height: 300 };
+const JPG_SIZE = { width: 240, height: 320 };
+const PAPER = { r: 230, g: 225, b: 210 };
 
 const PNG_FILE = '3fe9795b-5d3f-4f9f-97ac-0d7ccb6b8f5e.png';
 const JPG_FILE = '6c1f0a52-8f3e-4c1d-9d7a-1b2c3d4e5f60.jpg';
@@ -30,7 +31,11 @@ const LOCKED_MESSAGE = 'Esta página es solo para lectores con suscripción';
 interface Account {
   id: string;
   token: string;
+  email: string;
 }
+
+const solid = (size: { width: number; height: number }) =>
+  sharp({ create: { ...size, channels: 3, background: PAPER } });
 
 describe('Reading the image of a page (e2e)', () => {
   let app: INestApplication;
@@ -39,26 +44,26 @@ describe('Reading the image of a page (e2e)', () => {
   let pages: Repository<IssuePage>;
   let users: Repository<User>;
   let reader: Account;
+  let otherReader: Account;
   let subscriber: Account;
   let expired: Account;
   let editor: Account;
+  let png: Buffer;
+  let jpg: Buffer;
 
   const register = async (
     username: string,
     premiumUntil: Date | null = null,
   ): Promise<Account> => {
+    const email = `${username}@example.com`;
     const res = await request(app.getHttpServer())
       .post('/api/auth/register')
-      .send({
-        email: `${username}@example.com`,
-        username,
-        password: 'secret123',
-      })
+      .send({ email, username, password: 'secret123' })
       .expect(201);
     if (premiumUntil) {
       await users.update({ id: res.body.user.id }, { premiumUntil });
     }
-    return { id: res.body.user.id, token: res.body.accessToken };
+    return { id: res.body.user.id, token: res.body.accessToken, email };
   };
 
   // Tres páginas: la 1 con un PNG, la 2 con un JPG y la 3 sin imagen.
@@ -89,11 +94,18 @@ describe('Reading the image of a page (e2e)', () => {
     return token ? req.set('Authorization', `Bearer ${token}`) : req;
   };
 
+  // Lo mismo que tiene que entregar la ruta: la imagen con el mail encima.
+  const stamped = (original: Buffer, email: string) =>
+    app.get(WatermarkService).stamp(original, email);
+
   beforeEach(async () => {
+    png = await solid(PNG_SIZE).png().toBuffer();
+    jpg = await solid(JPG_SIZE).jpeg().toBuffer();
+
     dir = await mkdtemp(join(tmpdir(), 'revista-private-'));
     process.env.PRIVATE_UPLOADS_DIR = dir;
-    await writeFile(join(dir, PNG_FILE), PNG);
-    await writeFile(join(dir, JPG_FILE), JPG);
+    await writeFile(join(dir, PNG_FILE), png);
+    await writeFile(join(dir, JPG_FILE), jpg);
 
     const moduleRef = await Test.createTestingModule({
       imports: [AppModule],
@@ -109,6 +121,7 @@ describe('Reading the image of a page (e2e)', () => {
 
     const day = 24 * 60 * 60 * 1000;
     reader = await register('lector');
+    otherReader = await register('otrolector');
     subscriber = await register('suscriptora', new Date(Date.now() + day));
     expired = await register('vencida', new Date(Date.now() - day));
     editor = await register('editor');
@@ -136,16 +149,91 @@ describe('Reading the image of a page (e2e)', () => {
       expect(res.headers['content-type']).toContain('image/png');
       expect(res.headers['x-content-type-options']).toBe('nosniff');
       expect(res.headers['cache-control']).toBe('private, no-store');
-      expect(res.body.equals(PNG)).toBe(true);
+    });
+
+    it('should keep the format and the size of the original', async () => {
+      await seedIssue('octubre-2026');
+
+      const res = await image('octubre-2026', 1, reader.token).expect(200);
+      const meta = await sharp(res.body).metadata();
+
+      expect(meta.format).toBe('png');
+      expect(meta.width).toBe(PNG_SIZE.width);
+      expect(meta.height).toBe(PNG_SIZE.height);
     });
 
     it('should give each page its own image', async () => {
       await seedIssue('octubre-2026');
 
       const res = await image('octubre-2026', 2, reader.token).expect(200);
+      const meta = await sharp(res.body).metadata();
 
       expect(res.headers['content-type']).toContain('image/jpeg');
-      expect(res.body.equals(JPG)).toBe(true);
+      expect(meta.format).toBe('jpeg');
+      expect(meta.width).toBe(JPG_SIZE.width);
+      expect(meta.height).toBe(JPG_SIZE.height);
+    });
+  });
+
+  describe('the watermark', () => {
+    it('should not hand out the original: the image comes with a mark on it', async () => {
+      await seedIssue('octubre-2026');
+
+      const res = await image('octubre-2026', 1, reader.token).expect(200);
+
+      expect(res.body.equals(png)).toBe(false);
+    });
+
+    it('should stamp the email of whoever is reading', async () => {
+      await seedIssue('octubre-2026');
+      const expected = await stamped(png, reader.email);
+
+      const res = await image('octubre-2026', 1, reader.token).expect(200);
+
+      expect(res.body.equals(expected.buffer)).toBe(true);
+    });
+
+    it('should stamp the JPG pages too', async () => {
+      await seedIssue('octubre-2026');
+      const expected = await stamped(jpg, reader.email);
+
+      const res = await image('octubre-2026', 2, reader.token).expect(200);
+
+      expect(res.body.equals(jpg)).toBe(false);
+      expect(res.body.equals(expected.buffer)).toBe(true);
+    });
+
+    it('should give a different image to each reader, so a leak can be traced', async () => {
+      await seedIssue('octubre-2026');
+
+      const mine = await image('octubre-2026', 1, reader.token).expect(200);
+      const theirs = await image('octubre-2026', 1, otherReader.token).expect(
+        200,
+      );
+
+      expect(mine.body.equals(theirs.body)).toBe(false);
+    });
+
+    it('should give the same image to the same reader every time', async () => {
+      await seedIssue('octubre-2026');
+
+      const first = await image('octubre-2026', 1, reader.token).expect(200);
+      const second = await image('octubre-2026', 1, reader.token).expect(200);
+
+      expect(first.body.equals(second.body)).toBe(true);
+    });
+
+    it('should answer 500 and never hand out the original when the file is damaged', async () => {
+      await seedIssue('octubre-2026');
+      await writeFile(
+        join(dir, PNG_FILE),
+        Buffer.from('esto no es una imagen'),
+      );
+
+      const res = await image('octubre-2026', 1, reader.token).expect(500);
+
+      expect(res.body.message).toBe('No se pudo preparar la imagen');
+      expect(res.headers['content-type']).not.toContain('image/');
     });
   });
 
@@ -156,12 +244,13 @@ describe('Reading the image of a page (e2e)', () => {
       await image('premium-2026', 1).expect(401);
     });
 
-    it('should show the cover to a reader without a subscription', async () => {
+    it('should show the cover, with the mark, to a reader without a subscription', async () => {
       await seedIssue('premium-2026', { isPremium: true });
+      const expected = await stamped(png, reader.email);
 
       const res = await image('premium-2026', 1, reader.token).expect(200);
 
-      expect(res.body.equals(PNG)).toBe(true);
+      expect(res.body.equals(expected.buffer)).toBe(true);
     });
 
     it('should answer 403 for the other pages to a reader without a subscription', async () => {
@@ -186,12 +275,13 @@ describe('Reading the image of a page (e2e)', () => {
       await image('premium-2026', 2, expired.token).expect(403);
     });
 
-    it('should show every page to a subscriber', async () => {
+    it('should show every page to a subscriber, marked with their email', async () => {
       await seedIssue('premium-2026', { isPremium: true });
+      const expected = await stamped(jpg, subscriber.email);
 
       const res = await image('premium-2026', 2, subscriber.token).expect(200);
 
-      expect(res.body.equals(JPG)).toBe(true);
+      expect(res.body.equals(expected.buffer)).toBe(true);
     });
   });
 
@@ -266,7 +356,9 @@ describe('Reading the image of a page (e2e)', () => {
       .expect(200);
 
     const res = await image('octubre-2026', 1, reader.token).expect(200);
+    const meta = await sharp(res.body).metadata();
 
-    expect(res.body.equals(JPG)).toBe(true);
+    expect(meta.format).toBe('jpeg');
+    expect(meta.width).toBe(JPG_SIZE.width);
   });
 });

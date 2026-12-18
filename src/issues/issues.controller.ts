@@ -22,6 +22,7 @@ import { Public } from '../auth/public.decorator';
 import { isPremium, pagesVisibleTo } from '../premium/premium-rules';
 import { PrivateUploadsService } from '../uploads/private-uploads.service';
 import { User } from '../users/user.entity';
+import { WatermarkService } from '../watermark/watermark.service';
 import { Issue } from './issue.entity';
 import { IssuesService } from './issues.service';
 
@@ -35,6 +36,7 @@ export class IssuesController {
   constructor(
     private readonly issuesService: IssuesService,
     private readonly privateUploads: PrivateUploadsService,
+    private readonly watermark: WatermarkService,
   ) {}
 
   @Public()
@@ -85,7 +87,7 @@ export class IssuesController {
   @ApiOperation({
     summary: 'Ver la imagen de una página de una edición publicada',
     description:
-      'Hace falta iniciar sesión. En una edición premium, quien no tiene suscripción vigente solo puede pedir la portada (página 1).',
+      'Hace falta iniciar sesión. En una edición premium, quien no tiene suscripción vigente solo puede pedir la portada (página 1). La imagen llega con el mail de quien la pide escrito encima, para poder rastrearla si se filtra.',
   })
   @ApiUnauthorizedResponse({ description: 'Falta iniciar sesión' })
   @ApiForbiddenResponse({
@@ -118,7 +120,10 @@ export class IssuesController {
       throw new NotFoundException('La página no tiene imagen');
     }
 
-    const image = await this.privateUploads.readImage(page.imageFile);
+    const original = await this.privateUploads.readImage(page.imageFile);
+    // Cada lector recibe la página con su propio mail encima. Si no se puede
+    // poner la marca, falla: nunca se entrega la imagen sin marcar.
+    const image = await this.watermark.stamp(original.buffer, reader.email);
 
     // Nada de caché compartida ni del navegador: cada pedido se revisa.
     res.setHeader('X-Content-Type-Options', 'nosniff');
