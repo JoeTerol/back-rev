@@ -5,6 +5,7 @@ import {
   NotFoundException,
   Param,
   ParseIntPipe,
+  Query,
   Res,
   StreamableFile,
 } from '@nestjs/common';
@@ -23,7 +24,9 @@ import { isPremium, pagesVisibleTo } from '../premium/premium-rules';
 import { PrivateUploadsService } from '../uploads/private-uploads.service';
 import { User } from '../users/user.entity';
 import { WatermarkService } from '../watermark/watermark.service';
+import { IssuePagesQueryDto } from './dto/issue-pages-query.dto';
 import { Issue } from './issue.entity';
+import { pageBatch } from './page-batch';
 import { IssuesService } from './issues.service';
 
 interface HeaderTarget {
@@ -52,7 +55,7 @@ export class IssuesController {
   @ApiOperation({
     summary: 'Ver una edición publicada con sus páginas',
     description:
-      'Si la edición es premium y quien la pide no tiene premium (o no inició sesión), trae solo las primeras páginas y locked: true. Cada página con imagen trae imageUrl, la dirección para pedirla.',
+      'Si la edición es premium y quien la pide no tiene premium (o no inició sesión), trae solo las primeras páginas y locked: true. Las páginas vienen de a 10: si nextDesde no es null, hay más y se piden con ?desde=nextDesde. Cada página con imagen trae imageUrl, la dirección para pedirla.',
   })
   @ApiNotFoundResponse({ description: 'Edición no encontrada' })
   @ApiUnauthorizedResponse({
@@ -61,16 +64,19 @@ export class IssuesController {
   @Get(':slug')
   async show(
     @Param('slug') slug: string,
+    @Query() query: IssuePagesQueryDto,
     @CurrentUser() reader: User | undefined,
   ) {
     const issue = await this.issuesService.getPublishedBySlug(slug);
     const access = this.accessTo(issue, reader);
+    const batch = pageBatch(access.pages, query.desde);
 
     return {
       ...this.toSummary(issue),
       locked: access.locked,
       totalPages: access.totalPages,
-      pages: access.pages.map((page) => ({
+      nextDesde: batch.nextDesde,
+      pages: batch.pages.map((page) => ({
         id: page.id,
         pageNumber: page.pageNumber,
         data: page.data,

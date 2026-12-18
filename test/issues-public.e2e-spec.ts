@@ -144,6 +144,7 @@ describe('Issues, public reading (e2e)', () => {
       'id',
       'isPremium',
       'locked',
+      'nextDesde',
       'pages',
       'slug',
       'summary',
